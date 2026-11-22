@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "features": [
+    {
+      "name": "Calendar Widget",
+      "description": "The CalendarEssentials month grid widget: month and year navigation, day selection, swipe gestures, calendar formats and first weekday.",
+      "paths": [
+        "lib/calendar_essentials.dart",
+        "lib/enums.dart"
+      ]
+    },
+    {
+      "name": "Calendar Events",
+      "description": "The EventCalendarEssential contract that custom events implement to draw a day cell and its marker, and the default SimpleEventCalendarEssential implementation.",
+      "paths": [
+        "lib/event_calendar.dart",
+        "lib/simple_event_calendar_essential.dart"
+      ]
+    },
+    {
+      "name": "Calendar Styling",
+      "description": "CalendarStyle options that customise the today and selected-day decorations and the text styles of the days, header, month/year selector, format button and weekdays.",
+      "paths": [
+        "lib/calendar_style.dart"
+      ]
+    },
+    {
+      "name": "Tests",
+      "tests": true,
+      "description": "Flutter widget tests of the calendar library.",
+      "paths": [
+        "test/**"
+      ]
+    }
+  ]
+}
