@@ -103,22 +103,29 @@ class CalendarEssentials extends StatefulWidget {
 
 class _CalendarEssentialsState extends State<CalendarEssentials> {
   // Magic numbers as named constants
+  static const int _daysPerWeek = 7;
   static const double _defaultCellHeight = 38.0;
-  static const double _cellHorizontalPadding = 6.0;
+  static const double _cellPadding = 3.0;
+  static const double _cellHorizontalPadding = 2 * _cellPadding;
   static const double _totalHorizontalMargin = 16.0;
   static const double _headerWrapThreshold = 400.0;
   static const double _shortNameWidthThreshold = 40.0;
   static const double _mediumNameWidthThreshold = 70.0;
+  static const TextStyle _defaultHeaderTextStyle =
+      TextStyle(fontSize: 18, fontWeight: FontWeight.bold);
+  static const TextStyle _defaultWeekdayTextStyle =
+      TextStyle(fontWeight: FontWeight.bold, fontSize: 12);
+  static final CalendarStyle _defaultCalendarStyle = CalendarStyle();
 
-  Weekday _firstDayOfWeek = Weekday.monday;
-  CalendarFormat _calendarFormat = CalendarFormat.month;
-  DateTime _firstDayDisplayed = DateTime.now();
-  bool _previousPageEnabled = false;
-  bool _nextPageEnabled = true;
-  DateTime _selectedDay = DateTime.now();
+  late final Weekday _firstDayOfWeek;
+  late CalendarFormat _calendarFormat;
+  late DateTime _firstDayDisplayed;
+  late bool _previousPageEnabled;
+  late bool _nextPageEnabled;
+  late DateTime _selectedDay;
 
   // Cache for event lookup optimization
-  Map<DateTime, EventCalendarEssential>? _eventMap;
+  late Map<DateTime, EventCalendarEssential> _eventMap;
 
   @override
   void initState() {
@@ -132,7 +139,7 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
         _computeFirstDateOfCalendarFormat(initialDate, _calendarFormat);
 
     // Validate selectedDay against date range
-    _selectedDay = _validateSelectedDay(widget.selectedDay ?? initialDate);
+    _selectedDay = _validateSelectedDay(initialDate);
 
     _computeEnabledPages(_firstDayDisplayed);
     _buildEventMap();
@@ -151,7 +158,7 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
     _eventMap = {};
     for (var event in widget.events) {
       final normalizedDate = _normalizeDate(event.date);
-      _eventMap![normalizedDate] = event;
+      _eventMap[normalizedDate] = event;
     }
   }
 
@@ -164,12 +171,14 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
   DateTime _validateSelectedDay(DateTime day) {
     final normalizedDay = _normalizeDate(day);
 
-    if (widget.firstDay != null && normalizedDay.isBefore(widget.firstDay!)) {
-      return _normalizeDate(widget.firstDay!);
+    final firstDay = widget.firstDay;
+    if (firstDay != null && normalizedDay.isBefore(firstDay)) {
+      return _normalizeDate(firstDay);
     }
 
-    if (widget.lastDay != null && normalizedDay.isAfter(widget.lastDay!)) {
-      return _normalizeDate(widget.lastDay!);
+    final lastDay = widget.lastDay;
+    if (lastDay != null && normalizedDay.isAfter(lastDay)) {
+      return _normalizeDate(lastDay);
     }
 
     return normalizedDay;
@@ -178,16 +187,14 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
   /// Computes whether previous/next page navigation is enabled
   void _computeEnabledPages(DateTime date) {
     // Note: In the case of a click on the next or previous page, the date will be identical
-    DateTime newDate = _computeFirstDateOfCalendarFormat(date, _calendarFormat);
-    _previousPageEnabled = widget.firstDay == null ||
-        !(newDate.isBefore(widget.firstDay!) ||
-            newDate.isAtSameMomentAs(widget.firstDay!));
+    final newDate = _computeFirstDateOfCalendarFormat(date, _calendarFormat);
+    _previousPageEnabled =
+        widget.firstDay == null || newDate.isAfter(widget.firstDay!);
 
-    DateTime nextFutureDate =
+    final nextFutureDate =
         _computeLastDateOfCalendarFormat(newDate, _calendarFormat);
-    _nextPageEnabled = widget.lastDay == null ||
-        !(nextFutureDate.isAfter(widget.lastDay!) ||
-            nextFutureDate.isAtSameMomentAs(widget.lastDay!));
+    _nextPageEnabled =
+        widget.lastDay == null || nextFutureDate.isBefore(widget.lastDay!);
   }
 
   /// Handles gesture-based navigation
@@ -213,59 +220,50 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
 
   /// Navigates to the previous page
   void _previousPage() {
-    DateTime firstDateOfThePreviousPage;
-    switch (_calendarFormat) {
-      case CalendarFormat.week:
-        firstDateOfThePreviousPage = DateTime(_firstDayDisplayed.year,
-            _firstDayDisplayed.month, _firstDayDisplayed.day - 7);
-        break;
-      case CalendarFormat.twoWeeks:
-        firstDateOfThePreviousPage = DateTime(_firstDayDisplayed.year,
-            _firstDayDisplayed.month, _firstDayDisplayed.day - 14);
-        break;
-      case CalendarFormat.month:
-        firstDateOfThePreviousPage = DateTime(_firstDayDisplayed.year,
-            _firstDayDisplayed.month - 1, _firstDayDisplayed.day);
-        break;
-    }
+    final firstDateOfThePreviousPage = switch (_calendarFormat) {
+      CalendarFormat.week => DateTime(_firstDayDisplayed.year,
+          _firstDayDisplayed.month, _firstDayDisplayed.day - _daysPerWeek),
+      CalendarFormat.twoWeeks => DateTime(_firstDayDisplayed.year,
+          _firstDayDisplayed.month, _firstDayDisplayed.day - 2 * _daysPerWeek),
+      CalendarFormat.month => DateTime(_firstDayDisplayed.year,
+          _firstDayDisplayed.month - 1, _firstDayDisplayed.day),
+    };
 
-    _computeEnabledPages(firstDateOfThePreviousPage);
-
-    setState(() {
-      _firstDayDisplayed = firstDateOfThePreviousPage;
-      _selectedDay = _computeSelectedDay(firstDateOfThePreviousPage);
-    });
-
-    _notifyPageChange();
+    _goToPage(firstDateOfThePreviousPage);
   }
 
   /// Navigates to the next page
   void _nextPage() {
-    DateTime lastDateOfTheCurrentMonth =
+    final lastDateOfCurrentPage =
         _computeLastDateOfCalendarFormat(_firstDayDisplayed, _calendarFormat);
-    DateTime firstDateOfTheNextPage = DateTime(lastDateOfTheCurrentMonth.year,
-        lastDateOfTheCurrentMonth.month, lastDateOfTheCurrentMonth.day + 1);
-    _computeEnabledPages(firstDateOfTheNextPage);
+    final firstDateOfTheNextPage = DateTime(lastDateOfCurrentPage.year,
+        lastDateOfCurrentPage.month, lastDateOfCurrentPage.day + 1);
+    _goToPage(firstDateOfTheNextPage);
+  }
+
+  /// Displays the page starting at [firstDate] and notifies listeners
+  void _goToPage(DateTime firstDate, [VoidCallback? beforeNotify]) {
+    _computeEnabledPages(firstDate);
 
     setState(() {
-      _firstDayDisplayed = firstDateOfTheNextPage;
-      _selectedDay = _computeSelectedDay(firstDateOfTheNextPage);
+      _firstDayDisplayed = firstDate;
+      _selectedDay = _computeSelectedDay(firstDate);
     });
 
+    beforeNotify?.call();
     _notifyPageChange();
   }
 
   /// Notifies listeners about page changes
   void _notifyPageChange() {
-    if (widget.onChanged != null) {
-      widget.onChanged!(
-          _firstDayDisplayed,
-          _computeLastDateOfCalendarFormat(
-              _firstDayDisplayed, _calendarFormat));
-    }
-    if (widget.onPageChanged != null) {
-      widget.onPageChanged!(_firstDayDisplayed);
-    }
+    _notifyRangeChanged();
+    widget.onPageChanged?.call(_firstDayDisplayed);
+  }
+
+  /// Notifies [CalendarEssentials.onChanged] with the displayed range
+  void _notifyRangeChanged() {
+    widget.onChanged?.call(_firstDayDisplayed,
+        _computeLastDateOfCalendarFormat(_firstDayDisplayed, _calendarFormat));
   }
 
   /// Computes the selected day within the current view
@@ -282,87 +280,63 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
     }
   }
 
-  /// Returns the display name for a calendar format
-  String _getFormatName(CalendarFormat format) {
-    switch (format) {
-      case CalendarFormat.month:
-        return 'Month';
-      case CalendarFormat.week:
-        return 'Week';
-      case CalendarFormat.twoWeeks:
-        return 'Two weeks';
-    }
-  }
+  /// Format dropdown items, in [CalendarFormat.values] order
+  static const List<DropdownMenuItem<CalendarFormat>> _formatItems = [
+    DropdownMenuItem(value: CalendarFormat.week, child: Text('Week')),
+    DropdownMenuItem(value: CalendarFormat.twoWeeks, child: Text('Two weeks')),
+    DropdownMenuItem(value: CalendarFormat.month, child: Text('Month')),
+  ];
 
-  /// Returns the display name for a weekday with responsive formatting
-  String _getWeekdayName(Weekday weekday, {String format = 'auto'}) {
-    // Determine format based on cell width if auto
-    String actualFormat = format;
-    if (format == 'auto') {
-      final width = _computeWidthCase();
-      if (width < _shortNameWidthThreshold) {
-        actualFormat = 'short';
-      } else if (width < _mediumNameWidthThreshold) {
-        actualFormat = 'medium';
-      } else {
-        actualFormat = 'long';
-      }
-    }
+  static const Map<Weekday, String> _shortWeekdayNames = {
+    Weekday.monday: 'M',
+    Weekday.tuesday: 'T',
+    Weekday.wednesday: 'W',
+    Weekday.thursday: 'T',
+    Weekday.friday: 'F',
+    Weekday.saturday: 'S',
+    Weekday.sunday: 'S',
+  };
 
-    switch (actualFormat) {
-      case 'short':
-        switch (weekday) {
-          case Weekday.monday:
-            return 'M';
-          case Weekday.tuesday:
-            return 'T';
-          case Weekday.wednesday:
-            return 'W';
-          case Weekday.thursday:
-            return 'T';
-          case Weekday.friday:
-            return 'F';
-          case Weekday.saturday:
-            return 'S';
-          case Weekday.sunday:
-            return 'S';
-        }
-      case 'medium':
-        switch (weekday) {
-          case Weekday.monday:
-            return 'Mon';
-          case Weekday.tuesday:
-            return 'Tue';
-          case Weekday.wednesday:
-            return 'Wed';
-          case Weekday.thursday:
-            return 'Thu';
-          case Weekday.friday:
-            return 'Fri';
-          case Weekday.saturday:
-            return 'Sat';
-          case Weekday.sunday:
-            return 'Sun';
-        }
-      case 'long':
-      default:
-        switch (weekday) {
-          case Weekday.monday:
-            return 'Monday';
-          case Weekday.tuesday:
-            return 'Tuesday';
-          case Weekday.wednesday:
-            return 'Wednesday';
-          case Weekday.thursday:
-            return 'Thursday';
-          case Weekday.friday:
-            return 'Friday';
-          case Weekday.saturday:
-            return 'Saturday';
-          case Weekday.sunday:
-            return 'Sunday';
-        }
-    }
+  static const Map<Weekday, String> _mediumWeekdayNames = {
+    Weekday.monday: 'Mon',
+    Weekday.tuesday: 'Tue',
+    Weekday.wednesday: 'Wed',
+    Weekday.thursday: 'Thu',
+    Weekday.friday: 'Fri',
+    Weekday.saturday: 'Sat',
+    Weekday.sunday: 'Sun',
+  };
+
+  static const Map<Weekday, String> _longWeekdayNames = {
+    Weekday.monday: 'Monday',
+    Weekday.tuesday: 'Tuesday',
+    Weekday.wednesday: 'Wednesday',
+    Weekday.thursday: 'Thursday',
+    Weekday.friday: 'Friday',
+    Weekday.saturday: 'Saturday',
+    Weekday.sunday: 'Sunday',
+  };
+
+  static const List<String> _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  /// Returns the weekday names that fit the given cell width
+  Map<Weekday, String> _weekdayNamesForWidth(double width) {
+    if (width < _shortNameWidthThreshold) return _shortWeekdayNames;
+    if (width < _mediumNameWidthThreshold) return _mediumWeekdayNames;
+    return _longWeekdayNames;
   }
 
   /// Returns list of available years based on date constraints
@@ -374,16 +348,12 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
 
   /// Returns list of available months for a given year
   List<int> _getAvailableMonths(int year) {
-    int startMonth = 1;
-    int endMonth = 12;
-
-    if (widget.firstDay != null && year == widget.firstDay!.year) {
-      startMonth = widget.firstDay!.month;
-    }
-
-    if (widget.lastDay != null && year == widget.lastDay!.year) {
-      endMonth = widget.lastDay!.month;
-    }
+    final firstDay = widget.firstDay;
+    final startMonth =
+        firstDay != null && year == firstDay.year ? firstDay.month : 1;
+    final lastDay = widget.lastDay;
+    final endMonth =
+        lastDay != null && year == lastDay.year ? lastDay.month : 12;
 
     return List.generate(
         endMonth - startMonth + 1, (index) => startMonth + index);
@@ -394,109 +364,63 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
     if (year == null) return;
 
     final availableMonths = _getAvailableMonths(year);
-    int newMonth = _firstDayDisplayed.month;
+    final currentMonth = _firstDayDisplayed.month;
 
     // Adjust month if current month is not available in the new year
-    if (!availableMonths.contains(newMonth)) {
-      newMonth = availableMonths.first;
-    }
+    final newMonth = availableMonths.contains(currentMonth)
+        ? currentMonth
+        : availableMonths.first;
 
-    setState(() {
-      _firstDayDisplayed = DateTime(year, newMonth, 1);
-      _selectedDay = _computeSelectedDay(_firstDayDisplayed);
-    });
-
-    _computeEnabledPages(_firstDayDisplayed);
-
-    if (widget.onYearChanged != null) {
-      widget.onYearChanged!(year);
-    }
-
-    _notifyPageChange();
+    _goToPage(
+        DateTime(year, newMonth, 1), () => widget.onYearChanged?.call(year));
   }
 
   /// Handles month selection from dropdown
   void _onMonthSelected(int? month) {
     if (month == null) return;
 
-    setState(() {
-      _firstDayDisplayed = DateTime(_firstDayDisplayed.year, month, 1);
-      _selectedDay = _computeSelectedDay(_firstDayDisplayed);
-    });
-
-    _computeEnabledPages(_firstDayDisplayed);
-
-    if (widget.onMonthChanged != null) {
-      widget.onMonthChanged!(month);
-    }
-
-    _notifyPageChange();
+    _goToPage(DateTime(_firstDayDisplayed.year, month, 1),
+        () => widget.onMonthChanged?.call(month));
   }
 
-  /// Returns the localized month name
+  /// Returns the English month name for [month] (1-12)
   String _getMonthName(int month) {
-    const monthNames = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December'
-    ];
-    return monthNames[month - 1];
+    return _monthNames[month - 1];
+  }
+
+  static const TextStyle _comboboxDefaultStyle = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.bold,
+    color: Colors.black,
+  );
+
+  /// Builds a month or year selection dropdown
+  Widget _buildIntCombobox(int value, List<int> items,
+      String Function(int) label, ValueChanged<int?> onChanged) {
+    return DropdownButton<int>(
+      value: value,
+      underline: Container(),
+      style: widget.calendarStyle?.comboboxTextStyle ?? _comboboxDefaultStyle,
+      onChanged: onChanged,
+      items: items.map<DropdownMenuItem<int>>((int item) {
+        return DropdownMenuItem<int>(
+          value: item,
+          child: Text(label(item)),
+        );
+      }).toList(),
+    );
   }
 
   /// Builds the month selection dropdown
-  Widget _buildMonthCombobox() {
-    final availableMonths = _getAvailableMonths(_firstDayDisplayed.year);
-    const defaultStyle = TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.bold,
-      color: Colors.black,
-    );
-
-    return DropdownButton<int>(
-      value: _firstDayDisplayed.month,
-      underline: Container(),
-      style: widget.calendarStyle?.comboboxTextStyle ?? defaultStyle,
-      onChanged: _onMonthSelected,
-      items: availableMonths.map<DropdownMenuItem<int>>((int month) {
-        return DropdownMenuItem<int>(
-          value: month,
-          child: Text(_getMonthName(month)),
-        );
-      }).toList(),
-    );
-  }
+  Widget _buildMonthCombobox() => _buildIntCombobox(
+      _firstDayDisplayed.month,
+      _getAvailableMonths(_firstDayDisplayed.year),
+      _getMonthName,
+      _onMonthSelected);
 
   /// Builds the year selection dropdown
-  Widget _buildYearCombobox() {
-    final availableYears = _getAvailableYears();
-    const defaultStyle = TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.bold,
-      color: Colors.black,
-    );
-
-    return DropdownButton<int>(
-      value: _firstDayDisplayed.year,
-      underline: Container(),
-      style: widget.calendarStyle?.comboboxTextStyle ?? defaultStyle,
-      onChanged: _onYearSelected,
-      items: availableYears.map<DropdownMenuItem<int>>((int year) {
-        return DropdownMenuItem<int>(
-          value: year,
-          child: Text(year.toString()),
-        );
-      }).toList(),
-    );
-  }
+  Widget _buildYearCombobox() => _buildIntCombobox(_firstDayDisplayed.year,
+      _getAvailableYears(), (year) => year.toString(), _onYearSelected);
 
   /// Builds the calendar header with navigation controls
   Widget _buildHeader() {
@@ -529,7 +453,7 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
             : Text(
                 DateFormat.yMMMM().format(_firstDayDisplayed),
                 style: widget.calendarStyle?.headerTextStyle ??
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    _defaultHeaderTextStyle,
               );
 
         final viewModeSelector = DropdownButton<CalendarFormat>(
@@ -543,24 +467,11 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
                     DateTime(_selectedDay.year, _selectedDay.month, 1);
               }
               _calendarFormat = newFormat;
-              if (widget.onChanged != null) {
-                widget.onChanged!(
-                    _firstDayDisplayed,
-                    _computeLastDateOfCalendarFormat(
-                        _firstDayDisplayed, _calendarFormat));
-              }
-              if (widget.onFormatChanged != null) {
-                widget.onFormatChanged!(newFormat);
-              }
+              _notifyRangeChanged();
+              widget.onFormatChanged?.call(newFormat);
             });
           },
-          items: CalendarFormat.values
-              .map<DropdownMenuItem<CalendarFormat>>((CalendarFormat value) {
-            return DropdownMenuItem<CalendarFormat>(
-              value: value,
-              child: Text(_getFormatName(value)),
-            );
-          }).toList(),
+          items: _formatItems,
         );
 
         if (shouldWrap) {
@@ -602,71 +513,47 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
   /// Computes the first date to display for a given format
   DateTime _computeFirstDateOfCalendarFormat(
       DateTime date, CalendarFormat format) {
-    DateTime startDate = _normalizeDate(date);
-
-    switch (format) {
-      case CalendarFormat.week:
-      case CalendarFormat.twoWeeks:
-        startDate = startDate.subtract(
-            Duration(days: startDate.weekday - _firstDayOfWeek.index));
-        break;
-      case CalendarFormat.month:
-        startDate = DateTime(startDate.year, startDate.month, 1);
-        break;
-    }
-
-    return startDate;
+    final startDate = _normalizeDate(date);
+    return switch (format) {
+      CalendarFormat.week || CalendarFormat.twoWeeks => startDate
+          .subtract(Duration(days: startDate.weekday - _firstDayOfWeek.index)),
+      CalendarFormat.month => DateTime(startDate.year, startDate.month, 1),
+    };
   }
 
   /// Computes the last date to display for a given format
   DateTime _computeLastDateOfCalendarFormat(
       DateTime date, CalendarFormat format) {
-    DateTime endDate = _normalizeDate(date);
-    switch (format) {
-      case CalendarFormat.week:
-      case CalendarFormat.twoWeeks:
-        int daysToAdd = (format == CalendarFormat.week) ? 6 : 13;
-        endDate = endDate.add(Duration(
-            days: daysToAdd - 1 - (_firstDayOfWeek.index - endDate.weekday)));
-        break;
-      case CalendarFormat.month:
-        endDate = DateTime(endDate.year, endDate.month + 1, 0);
-        break;
-    }
-
-    return endDate;
+    final endDate = _normalizeDate(date);
+    final weekdayOffset = _firstDayOfWeek.index - endDate.weekday;
+    return switch (format) {
+      CalendarFormat.week => endDate.add(Duration(days: 6 - 1 - weekdayOffset)),
+      CalendarFormat.twoWeeks =>
+        endDate.add(Duration(days: 13 - 1 - weekdayOffset)),
+      CalendarFormat.month => DateTime(endDate.year, endDate.month + 1, 0),
+    };
   }
 
   /// Checks if a date is today
   bool _isToday(DateTime date) {
     final today = DateTime.now();
-    return _normalizeDate(today) == _normalizeDate(date);
+    return (today.year, today.month, today.day) ==
+        (date.year, date.month, date.day);
   }
 
   /// Finds an event for a specific day using optimized Map lookup
   EventCalendarEssential? _findEventForDay(DateTime day) {
-    return _eventMap?[_normalizeDate(day)];
+    return _eventMap[_normalizeDate(day)];
   }
 
   /// Builds a single day cell
   Widget _buildDayCell(DateTime day, double dayWidth, double dayHeight) {
-    EventCalendarEssential? event = _findEventForDay(day);
-
-    final style = widget.calendarStyle ??
-        CalendarStyle(
-          todayDecoration: const BoxDecoration(
-            color: Colors.blue,
-            shape: BoxShape.circle,
-          ),
-          selectedDecoration: const BoxDecoration(
-            color: Colors.red,
-            shape: BoxShape.circle,
-          ),
-        );
-    event ??= SimpleEventCalendarEssential(style, day, true);
+    final event = _findEventForDay(day) ??
+        SimpleEventCalendarEssential(
+            widget.calendarStyle ?? _defaultCalendarStyle, day, true);
 
     return Padding(
-      padding: const EdgeInsets.all(3.0),
+      padding: const EdgeInsets.all(_cellPadding),
       child: SizedBox(
         width: dayWidth,
         height: dayHeight,
@@ -675,9 +562,7 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
             final validatedDay = _validateSelectedDay(day);
             setState(() {
               _selectedDay = validatedDay;
-              if (widget.onDaySelected != null) {
-                widget.onDaySelected!(validatedDay);
-              }
+              widget.onDaySelected?.call(validatedDay);
             });
           },
           child: Column(
@@ -700,148 +585,112 @@ class _CalendarEssentialsState extends State<CalendarEssentials> {
 
   /// Builds a week of day cells
   List<Widget> _buildWeek(DateTime date, double dayWidth, double dayHeight) {
-    List<Widget> week = [];
-    final firstDayOfWeekIndex = _firstDayOfWeek.index;
-
-    for (int dayIndex = 0; dayIndex < 7; dayIndex++) {
-      final int adjustedDayIndex = dayIndex + firstDayOfWeekIndex;
-      final DateTime day = DateTime(date.year, date.month,
-          date.day + adjustedDayIndex - firstDayOfWeekIndex);
-
-      week.add(_buildDayCell(day, dayWidth, dayHeight));
-    }
-
-    return week;
+    return List.generate(_daysPerWeek, (dayIndex) {
+      final DateTime day = DateTime(date.year, date.month, date.day + dayIndex);
+      return _buildDayCell(day, dayWidth, dayHeight);
+    });
   }
 
   /// Calculates the number of weeks needed to display the whole month
   int _calculateNumberOfWeeksToDisplayTheWholeMonth(
-      DateTime date, int defaultWeeks) {
-    if (_calendarFormat != CalendarFormat.month) {
-      return defaultWeeks;
-    }
-
-    var temporaryDate = date;
+      DateTime firstWeekStart, DateTime lastDate) {
+    var temporaryDate = firstWeekStart;
     int requiredWeeks = 0;
-    final lastDate =
-        _computeLastDateOfCalendarFormat(_firstDayDisplayed, _calendarFormat);
 
-    while (temporaryDate.isBefore(lastDate) ||
-        temporaryDate.isAtSameMomentAs(lastDate)) {
+    while (!temporaryDate.isAfter(lastDate)) {
       requiredWeeks++;
-      temporaryDate = DateTime(
-          temporaryDate.year, temporaryDate.month, temporaryDate.day + 7);
+      temporaryDate = DateTime(temporaryDate.year, temporaryDate.month,
+          temporaryDate.day + _daysPerWeek);
     }
 
     return requiredWeeks;
   }
 
   /// Builds multiple weeks for the calendar
-  List<Widget> _buildWeeks(int numberOfWeeks) {
-    var date = _computeFirstDateOfCalendarFormat(
-        _firstDayDisplayed, CalendarFormat.week);
-
-    numberOfWeeks =
-        _calculateNumberOfWeeksToDisplayTheWholeMonth(date, numberOfWeeks);
-
-    final weeks = <Widget>[];
-    final dayWidth = _computeWidthCase();
+  List<Widget> _buildWeeks(
+      DateTime firstWeekStart, int weeksToDisplay, double dayWidth) {
+    var date = firstWeekStart;
+    final cells = <Widget>[];
     final dayHeight = widget.heightCell ?? _defaultCellHeight;
 
-    for (int weekIndex = 0; weekIndex < numberOfWeeks; weekIndex++) {
-      final week = _buildWeek(date, dayWidth, dayHeight);
-      for (int i = 0; i < week.length; i++) {
-        weeks.add(SizedBox(
+    for (int weekIndex = 0; weekIndex < weeksToDisplay; weekIndex++) {
+      for (final cell in _buildWeek(date, dayWidth, dayHeight)) {
+        cells.add(SizedBox(
           width: dayWidth,
-          child: week[i],
+          child: cell,
         ));
       }
-      date = DateTime(date.year, date.month, date.day + 7);
+      date = DateTime(date.year, date.month, date.day + _daysPerWeek);
     }
 
-    return weeks;
+    return cells;
   }
 
   /// Builds the weekday header row
-  Widget _buildWeekdayHeader() {
-    final weekdays = <Widget>[];
+  Widget _buildWeekdayHeader(double dayWidth) {
     final firstDayOfWeekIndex = _firstDayOfWeek.index;
+    final weekdayNames = _weekdayNamesForWidth(dayWidth);
 
-    for (int i = firstDayOfWeekIndex; i < firstDayOfWeekIndex + 7; i++) {
-      final weekdayIndex = i % Weekday.values.length;
-      final weekday = Weekday.values[weekdayIndex];
-      weekdays.add(
-        Expanded(
+    return Row(
+      children: List.generate(_daysPerWeek, (i) {
+        final weekday =
+            Weekday.values[(firstDayOfWeekIndex + i) % Weekday.values.length];
+        return Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(3.0),
+            padding: const EdgeInsets.all(_cellPadding),
             child: Center(
               child: Text(
-                _getWeekdayName(weekday),
+                weekdayNames[weekday]!,
                 textAlign: TextAlign.center,
                 style: widget.calendarStyle?.weekdayTextStyle ??
-                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                    _defaultWeekdayTextStyle,
               ),
             ),
           ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.start,
-      children: weekdays,
+        );
+      }),
     );
   }
 
   /// Builds the calendar grid
   Widget _buildCalendar() {
-    final weekdayHeader = _buildWeekdayHeader();
+    final dayWidth = _computeDayCellWidth();
+    final weekdayHeader = _buildWeekdayHeader(dayWidth);
+    final firstWeekStart = _computeFirstDateOfCalendarFormat(
+        _firstDayDisplayed, CalendarFormat.week);
 
-    switch (_calendarFormat) {
-      case CalendarFormat.week:
-        return Column(
-          children: [
-            weekdayHeader,
-            Wrap(
-              alignment: WrapAlignment.spaceAround,
-              children: _buildWeeks(1),
-            )
-          ],
-        );
-      case CalendarFormat.twoWeeks:
-        return Column(
-          children: [
-            weekdayHeader,
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: _buildWeeks(2),
-            )
-          ],
-        );
-      case CalendarFormat.month:
-        return Column(
-          children: [
-            weekdayHeader,
-            Wrap(
-              alignment: WrapAlignment.center,
-              // Max weeks any month can need; will be recalculated dynamically
-              children: _buildWeeks(6),
-            )
-          ],
-        );
-    }
+    final (alignment, numberOfWeeks) = switch (_calendarFormat) {
+      CalendarFormat.week => (WrapAlignment.spaceAround, 1),
+      CalendarFormat.twoWeeks => (WrapAlignment.center, 2),
+      CalendarFormat.month => (
+          WrapAlignment.center,
+          _calculateNumberOfWeeksToDisplayTheWholeMonth(
+              firstWeekStart,
+              _computeLastDateOfCalendarFormat(
+                  _firstDayDisplayed, CalendarFormat.month))
+        ),
+    };
+
+    return Column(
+      children: [
+        weekdayHeader,
+        Wrap(
+          alignment: alignment,
+          children: _buildWeeks(firstWeekStart, numberOfWeeks, dayWidth),
+        )
+      ],
+    );
   }
 
   /// Computes the width of each day cell
-  double _computeWidthCase() {
-    // Account for padding: each cell has 3px padding on all sides (6px horizontal)
-    // Total horizontal padding for 7 cells = 7 * 6 = 42px
-    // Total margin = 16px
-    // Available width = screen width - 16 (margins) - 42 (padding)
+  double _computeDayCellWidth() {
+    // Each cell has _cellPadding on every side (_cellHorizontalPadding in
+    // total horizontally). Available width = screen width
+    // - _totalHorizontalMargin - _daysPerWeek * _cellHorizontalPadding
     return (MediaQuery.of(context).size.width -
             _totalHorizontalMargin -
-            (7 * _cellHorizontalPadding)) /
-        7;
+            (_daysPerWeek * _cellHorizontalPadding)) /
+        _daysPerWeek;
   }
 
   @override
